@@ -30,6 +30,7 @@ textarea{min-height:78px;resize:vertical}
 .date-select-row select{padding:13px 10px;text-align:center;text-align-last:center;background:#fff}
 .date-shortcuts {display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .date-shortcuts button {min-height:44px;padding:6px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);font-size:14px;font-weight:700;cursor:pointer}
+.date-shortcuts button[aria-pressed="true"] {background:#235b82;border-color:#235b82;color:#fff}
 .btn{border:0;border-radius:14px;padding:13px 14px;font-weight:900}
 .primary{width:100%;background:linear-gradient(135deg,#74b9e6,#9fd4f4);color:#fff}
 .refund-mode .primary{background:linear-gradient(135deg,#d9899a,#e8a9b5)}

@@ -94,13 +94,26 @@
   });
 
   if (addSelectors) {
-    document.querySelectorAll('#dateShortcuts button').forEach(button => {
-      button.addEventListener('click', () => {
-        const date = new Date();
-        date.setDate(date.getDate() - Number(button.dataset.daysAgo));
-        addSelectors.setDate(`${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`);
+    const dateInput = document.getElementById('dateInp');
+    const shortcuts = document.querySelectorAll('#dateShortcuts button');
+
+    function shortcutDate(button) {
+      const date = new Date();
+      date.setDate(date.getDate() - Number(button.dataset.daysAgo));
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
+    function updateShortcuts() {
+      shortcuts.forEach(button => {
+        button.setAttribute('aria-pressed', String(dateInput.value === shortcutDate(button)));
       });
+    }
+
+    shortcuts.forEach(button => {
+      button.addEventListener('click', () => addSelectors.setDate(shortcutDate(button)));
     });
+    dateInput.addEventListener('change', updateShortcuts);
+    updateShortcuts();
   }
 
   const editSelectors = setupDateSelectors({
