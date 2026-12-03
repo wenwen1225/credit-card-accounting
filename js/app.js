@@ -408,17 +408,30 @@ modalDelete.addEventListener('click',()=>{ const id=Number(editId.value); editMo
 let ccReminderRequest=0;
 async function renderReminders(){
   // focus/visibility 事件可能在其他腳本載入前觸發，不能提早呼叫帳期函式。
-  if(typeof ccPayableCycle!=='function')return;
+  if(typeof ccStatementDueDate!=='function' || typeof ccStatementCycle!=='function')return;
   const request=++ccReminderRequest;
-  const now=new Date(), y=now.getFullYear(), m=now.getMonth()+1, d=now.getDate();
+  const today=dateToInput(new Date());
   reminders.innerHTML='';
   nextInfo.textContent='正在整理繳費提醒…';
   if(!navigator.onLine){nextInfo.textContent='離線中，暫不顯示未經確認的繳費提醒。';return;}
   try{
     // 以最新 Google Sheet 的未繳交易判斷提醒；本機 paid 只當作舊版歷史資訊，不阻擋其他裝置的提醒。
-    const candidates=Object.entries(APP_CONFIG.banks).filter(([bank,cfg])=>ccReminderEligible(cfg,now));
-    if(!candidates.length){nextInfo.textContent='目前沒有即將到期的繳費提醒。';return;}
-    const cycles=candidates.map(([bank,cfg])=>({bank,cfg,cycle:ccPayableCycle(bank,y,m)}));
+    if(!ccStatementCloudReady){nextInfo.textContent=ccStatementCloudError;return;}
+    const cycles=[];
+    for(const [month,banks] of Object.entries(ccStatementArchive)){
+      for(const [bank,statement] of Object.entries(banks)){
+        if(!APP_CONFIG.banks[bank] || !(statement>0))continue;
+        const due=ccStatementDueDate(bank,month);
+        if(!due)continue;
+        const days=Math.round((Date.parse(due)-Date.parse(today))/86400000);
+        if(days>4)continue;
+        const paid=ccStatementPayments[month]?.[bank];
+        const bankPaid=paid?.paid===true && Number(paid.amount)===statement;
+        if(bankPaid && due.slice(0,7)!==today.slice(0,7))continue;
+        cycles.push({bank,month,cycle:ccStatementCycle(bank,month),due,days,bankPaid,statement});
+      }
+    }
+    if(!cycles.length){nextInfo.textContent='目前沒有即將到期的繳費提醒。';return;}
     // 提醒只需要當期分頁；不要為了少數銀行讀取整年度數百筆資料。
     // 全年資料查詢若超時，會造成交易已同步但上方提醒顯示無法核對。
     // 提醒重用完整額度快照；寫入繳費前另行強制核對。
@@ -441,33 +454,21 @@ async function renderReminders(){
     if(request!==ccReminderRequest)return;
     const all=ccUniqueSourceRecords(results.flat());
     const cards=[];
-    for(const {bank,cfg,cycle} of cycles){
-      // 銀行帳單應繳額與 Sheet 交易狀態是兩種資料；延後請款可造成正常差額。
-      const month=dateToInput(cycle.e).slice(0,7);
-      const cloudReady=typeof ccStatementCloudReady!=='undefined' && ccStatementCloudReady;
-      const statement=cloudReady && typeof ccStatementArchive!=='undefined'?ccStatementArchive?.[month]?.[bank]:undefined;
-      const confirmed=typeof statement==='number' && Number.isFinite(statement);
-      // 銀行正式帳單已核對為 0 元時，不要顯示繳費提醒；Sheet 明細可能含延後請款。
-      if(confirmed && !(statement>0))continue;
-      const paidRecord=cloudReady && typeof ccStatementPayments!=='undefined'?ccStatementPayments?.[month]?.[bank]:undefined;
-      const bankPaid=paidRecord?.paid===true && confirmed && Number(paidRecord.amount)===statement;
+    for(const {bank,month,cycle,due,days,bankPaid,statement} of cycles){
       const selected=all.filter(r=>r.bank===bank && r.source?.sheetName===cycle.tab);
       const unpaid=selected.filter(r=>(r.status||'刷')==='刷');
       // 已繳銀行帳單不代表 Sheet 狀態已同步；只在仍有「刷」時顯示上方待整理提醒。
       if(bankPaid && !unpaid.length)continue;
       const validUnpaid=unpaid.every(r=>r.twd!==null && r.twd!=='' && Number.isFinite(Number(r.twd)));
       const detailAmount=validUnpaid?unpaid.reduce((sum,r)=>sum+(r.transactionType==='refund'?-Math.abs(Number(r.twd)):Number(r.twd)),0):null;
-      if(!confirmed && (!validUnpaid || !unpaid.length || !(detailAmount>0)))continue;
-      const due=cfg.paymentDueDay;
-      const label=bankPaid?'已繳費・待同步':d<due-1?`還有 ${due-d} 天到期`:d===due-1?'明天要繳費':d===due?'今天到期':`已逾期 ${d-due} 天`;
-      const mainAmount=confirmed?`銀行已核對應繳 NT$${statement.toLocaleString('zh-TW')}`:`Sheet 交易估算 NT$${detailAmount.toLocaleString('zh-TW')}（尚未核對銀行帳單）`;
-      const difference=confirmed && detailAmount!==null && unpaid.length && Math.round((detailAmount-statement)*100)!==0;
+      const label=bankPaid?'已繳費・待同步':days>1?`還有 ${days} 天到期`:days===1?'明天要繳費':days===0?'今天到期':`已逾期 ${-days} 天`;
+      const mainAmount=`銀行已核對應繳 NT$${statement.toLocaleString('zh-TW')}`;
+      const difference=detailAmount!==null && unpaid.length && Math.round((detailAmount-statement)*100)!==0;
       const diffLine=difference?`<div class="billing-note">Sheet 仍標「刷」的交易加總 NT$${detailAmount.toLocaleString('zh-TW')}，與銀行帳單差 NT$${Math.abs(detailAmount-statement).toLocaleString('zh-TW')}。可能是延後請款；請依銀行帳單確認，本功能不會修改交易狀態。</div>`:'';
-      const canConfirm=confirmed && cloudReady && ccSupportsPaymentBackend(ccStatementBackendVersion);
-      const buttonLabel=!cloudReady?'銀行帳單雲端資料尚未載入':!confirmed?'請先登記銀行正式帳單金額':!canConfirm?'請更新 GAS v2.8':'確認銀行帳單已繳';
-      cards.push(`<div class="remind ${!bankPaid && d>=due?'due':''}"><div class="remTop"><div><div class="remTitle">${esc(bank)}${bankPaid?'已繳帳單・待同步交易進度':'信用卡繳費提醒'}</div><div class="remMeta">結帳日：${cycle.e.getMonth()+1}/${cycle.e.getDate()}｜繳費期限：${m}/${due}｜${esc(mainAmount)}</div></div><div class="tag">${label}</div></div>${bankPaid?'<div class="billing-note">銀行繳費已確認，無需再次付款；按下方按鈕只會核對並同步本期 Sheet 的「刷 → 繳」，若有延後請款會先確認搬移。</div>':diffLine}<button class="donePay" onclick="markPaid('${bank}',${y},${m})" ${canConfirm?'':'disabled'}>${canConfirm?(bankPaid?'完成本期交易同步':'完成本期繳費'):buttonLabel}</button></div>`);
+      cards.push(`<div class="remind ${!bankPaid && days<=0?'due':''}"><div class="remTop"><div><div class="remTitle">${esc(bank)}${bankPaid?'已繳帳單・待同步交易進度':'信用卡繳費提醒'}</div><div class="remMeta">結帳日：${cycle.e.getMonth()+1}/${cycle.e.getDate()}｜繳費期限：${due.slice(5).replace('-','/')}｜${esc(mainAmount)}</div></div><div class="tag">${label}</div></div>${bankPaid?'<div class="billing-note">銀行繳費已確認，無需再次付款；按下方按鈕只會核對並同步本期 Sheet 的「刷 → 繳」，若有延後請款會先確認搬移。</div>':diffLine}<button class="donePay" type="button" data-bank="${esc(bank)}" data-pay-month="${esc(month)}">${bankPaid?'完成本期交易同步':'完成本期繳費'}</button></div>`);
     }
     reminders.innerHTML=cards.join('');
+    reminders.querySelectorAll('[data-pay-month]').forEach(btn=>btn.addEventListener('click',()=>ccFinishCycleBill(btn.dataset.bank,btn.dataset.payMonth)));
     nextInfo.textContent=cards.length?'已依銀行核對帳單顯示應繳金額；Sheet 交易如有延後請款會另列差額，兩者不混算。':'目前沒有經 Google Sheet 確認的應繳款項。';
   }catch(err){
     if(request!==ccReminderRequest)return;
@@ -480,7 +481,7 @@ async function renderReminders(){
 let ccLastReminderFocusCheck=0;
 function ccRefreshRemindersOnReturn(){
   if(document.visibilityState==='hidden' || !navigator.onLine)return;
-  if(typeof ccPayableCycle!=='function')return;
+  if(typeof ccStatementDueDate!=='function' || typeof ccStatementCycle!=='function')return;
   if(typeof ccCyclePaymentBusy!=='undefined' && ccCyclePaymentBusy)return;
   if(Date.now()-ccLastReminderFocusCheck<30000)return;
   ccLastReminderFocusCheck=Date.now();
@@ -488,18 +489,14 @@ function ccRefreshRemindersOnReturn(){
 }
 window.addEventListener('focus',ccRefreshRemindersOnReturn);
 window.addEventListener('visibilitychange',ccRefreshRemindersOnReturn);
-async function markPaid(bank,y,m){
-  if(typeof ccMarkCyclePaid!=='function'){alert('帳期繳費模組尚未載入，請重新整理網頁。');return;}
-  await ccMarkCyclePaid(bank,y,m);
-}
 window.addEventListener('scroll',()=>topBtn.classList.toggle('show',window.scrollY>420));
 topBtn.addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
 
 updateCycle();
 // 等所有同步載入的腳本（包含 cycle-payment.js）執行完，再初始化繳費提醒。
-// 否則 app.js 先執行會呼叫尚未定義的 ccPayableCycle。
+// 否則 app.js 先執行會呼叫尚未定義的帳期函式。
 window.addEventListener('DOMContentLoaded',()=>{
-  if(typeof ccPayableCycle==='function')void renderReminders();
+  if(typeof ccStatementCycle==='function')void renderReminders();
   else nextInfo.textContent='繳費提醒模組尚未載入，請重新整理網頁。';
 },{once:true});
 // 初次資料載入由 data-sync.js 統一處理，避免快取尚未初始化就先抓整份 Sheet。

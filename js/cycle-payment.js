@@ -24,17 +24,6 @@ function ccChooseActualPaidDate(bank,month){
   });
 }
 
-function ccPayableCycle(bank,y,m){
-  const cfg=APP_CONFIG.banks[bank];
-  if(!cfg?.cycleStartDay || !cfg?.paymentDueDay)throw Error('找不到銀行帳期規則');
-  const dueDate=new Date(y,m-1,cfg.paymentDueDay,12);
-  if(cfg.firstPaymentDueDate && dateToInput(dueDate)<cfg.firstPaymentDueDate)throw Error(bank+' 第一筆帳單從 '+cfg.firstPaymentDueDate+' 才開始繳款');
-  if(dueDate.getMonth()!==m-1)throw Error('繳費月份不正確');
-  const current=getBankCycle(bank,dateToInput(dueDate));
-  const lastDay=new Date(current.s);
-  lastDay.setDate(lastDay.getDate()-1);
-  return getBankCycle(bank,dateToInput(lastDay));
-}
 // 雲端帳單鍵固定使用結帳月份，繳款月份只用於提醒日期。
 function ccStatementCycle(bank,month){
   const [y,m]=month.split('-').map(Number),cfg=APP_CONFIG.banks[bank];
@@ -49,14 +38,6 @@ const CC_DEFER_NOTE=/(?:^|[｜\s])下期(?:$|[｜\s])|延至下期|延下期/;
 function ccBillAmount(rows){
   return rows.reduce((n,r)=>n+(['refund','points_offset'].includes(r.transactionType)?-Math.abs(Number(r.twd)):Number(r.twd)),0);
 }
-async function ccMarkCyclePaid(bank,y,m){
-  const cycle=ccPayableCycle(bank,y,m);
-  return ccFinishCycleBill(bank,dateToInput(cycle.e).slice(0,7));
-}
-async function ccSyncPaidTransactions(bank,month){
-  // 舊版已繳帳單的補做入口，使用完全相同的單一流程。
-  return ccFinishCycleBill(bank,month);
-}
 async function ccFinishCycleBill(bank,month){
   if(ccCyclePaymentBusy)return;
   if(!/^\d{4}-\d{2}$/.test(month)){alert('帳單月份不正確');return;}
@@ -66,7 +47,7 @@ async function ccFinishCycleBill(bank,month){
   if(queue.length){alert(bank+' 仍有 '+queue.length+' 筆待同步交易，請先處理');return;}
   ccCyclePaymentBusy=true;
   const buttons=[...document.querySelectorAll('.donePay, .billing-sync-paid')].filter(b=>
-    b.getAttribute('onclick')?.includes("markPaid('"+bank+"'") || b.dataset.bank===bank);
+    b.dataset.bank===bank && b.dataset.payMonth===month);
   buttons.forEach(b=>{b.disabled=true;b.textContent='核對本期帳務中…';});
   let moved=0,updated=0,planned=0;
   try{

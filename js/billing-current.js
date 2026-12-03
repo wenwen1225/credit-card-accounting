@@ -14,6 +14,13 @@ const CC_STATEMENT_KEY='cc_verified_statements_v1';
 const CC_STATEMENT_SEED={'2026-10':{'中信':62814,'國泰':23245}};
 function ccLoadStatements(){try{const value=JSON.parse(localStorage.getItem(CC_STATEMENT_KEY));if(value&&typeof value==='object'&&!Array.isArray(value))return value;}catch(e){console.warn(e);}return JSON.parse(JSON.stringify(CC_STATEMENT_SEED));}
 let ccStatementArchive=ccLoadStatements();
+const CC_STATEMENT_DUE_SEED={'2026-11':{'台新':'2026-12-07'}};
+let ccStatementDueDates=CC_STATEMENT_DUE_SEED;
+let ccStatementDueSupported=false;
+function ccStatementDueDate(bank,month){
+  const value=ccStatementDueDates[month]?.[bank];
+  return typeof value==='string' && /^20\d{2}-\d{2}-\d{2}$/.test(value)?value:'';
+}
 let ccStatementCloudReady=false;
 let ccStatementRevision='';
 let ccStatementPayments={};
@@ -25,12 +32,14 @@ let ccStatementBackendVersion='';
 const CC_STATEMENT_SNAPSHOT_KEY='cc_statement_snapshot_v1';
 function ccSaveStatementSnapshot(){
   if(!ccStatementCloudReady)return;
-  try{localStorage.setItem(CC_STATEMENT_SNAPSHOT_KEY,JSON.stringify({archive:ccStatementArchive,payments:ccStatementPayments,revision:ccStatementRevision,paymentRevision:ccStatementPaymentRevision,version:ccStatementBackendVersion}));}catch(_){}
+  try{localStorage.setItem(CC_STATEMENT_SNAPSHOT_KEY,JSON.stringify({archive:ccStatementArchive,dueDates:ccStatementDueDates,dueSupported:ccStatementDueSupported,payments:ccStatementPayments,revision:ccStatementRevision,paymentRevision:ccStatementPaymentRevision,version:ccStatementBackendVersion}));}catch(_){}
 }
 try{
   const saved=JSON.parse(localStorage.getItem(CC_STATEMENT_SNAPSHOT_KEY)||'null');
   if(saved?.archive && saved.payments && saved.revision && saved.paymentRevision && ccSupportsPaymentBackend(saved.version)){
     ccStatementArchive=saved.archive;ccStatementPayments=saved.payments;
+    ccStatementDueDates=saved.dueDates||CC_STATEMENT_DUE_SEED;
+    ccStatementDueSupported=saved.dueSupported===true;
     ccStatementRevision=saved.revision;ccStatementPaymentRevision=saved.paymentRevision;
     ccStatementBackendVersion=saved.version;ccStatementCloudReady=true;ccStatementCloudError='';
   }
@@ -39,8 +48,9 @@ const CC_DEVICE_TOKEN_KEY='cc_statement_device_token_v1';
 function ccStatementDeviceToken(){try{return localStorage.getItem(CC_DEVICE_TOKEN_KEY)||'';}catch(_){return '';}}
 function ccStatementDeviceName(){return /iPhone|iPad/i.test(navigator.userAgent||'')?'iPhone／iPad':/Mac/i.test(navigator.userAgent||'')?'Mac 瀏覽器':'私人瀏覽器';}
 let ccStatementRefreshInFlight=null;
+let ccStatementCheckedThisPage=false;
 async function ccRefreshStatementArchive(options={}){
-  if(!options.force && ccStatementCloudReady)return true;
+  if(!options.force && ccStatementCloudReady && (ccStatementDueSupported || ccStatementCheckedThisPage))return true;
   if(ccStatementRefreshInFlight)return ccStatementRefreshInFlight;
   ccStatementRefreshInFlight=(async()=>{
     let lastError=null;
@@ -53,6 +63,9 @@ async function ccRefreshStatementArchive(options={}){
           throw Error(data.error||'帳單核對 API 回傳格式不完整');
         if(!ccSupportsPaymentBackend(String(data.version||'')))throw Error('請先部署 GAS v2.7.11；目前版本：'+String(data.version||'未知'));
         ccStatementArchive=data.archive;
+        ccStatementDueDates=data.dueDates??CC_STATEMENT_DUE_SEED;
+        ccStatementDueSupported=Boolean(data.dueDates);
+        ccStatementCheckedThisPage=true;
         ccStatementRevision=String(data.revision);
         ccStatementPayments=data.payments&&typeof data.payments==='object'?data.payments:{};
         ccStatementPaymentRevision=String(data.paymentRevision);
@@ -79,22 +92,55 @@ async function ccRefreshStatementArchive(options={}){
   })();
   try{return await ccStatementRefreshInFlight;}finally{ccStatementRefreshInFlight=null;}
 }
+function ccStatementForm(bank,month){
+  return new Promise(resolve=>{
+    const dialog=document.createElement('dialog');
+    dialog.className='cc-credit-settings';
+    dialog.innerHTML=`<form method="dialog">
+      <h3></h3>
+      <label>銀行帳單金額（NT$）<input name="amount" inputmode="decimal" required></label>
+      <label>繳費截止日<input name="due" type="date" min="2000-01-01" max="2099-12-31"></label>
+      <p>可先儲存金額，再補填截止日。</p>
+      <button type="button">取消</button>
+      <button type="submit">儲存</button>
+    </form>`;
+    dialog.querySelector('h3').textContent=bank+' '+month+' 帳單';
+    const form=dialog.querySelector('form');
+    const amount=form.elements.namedItem('amount'),due=form.elements.namedItem('due');
+    const old=ccStatementArchive[month]?.[bank];
+    amount.value=old==null?'':Number(old).toLocaleString('zh-TW',{maximumFractionDigits:2});
+    due.value=ccStatementDueDate(bank,month);
+    due.disabled=!ccStatementDueSupported;
+    if(due.disabled)form.querySelector('p').textContent='更新 GAS 至 v2.8.20 後即可儲存截止日。';
+    amount.addEventListener('input',()=>amount.setCustomValidity(''));
+    let result=null;
+    form.querySelector('button').addEventListener('click',()=>dialog.close());
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      const clean=amount.value.trim().replace(/,/g,'');
+      if(!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(clean)||Number(clean)>1000000000){
+        amount.setCustomValidity('請輸入有效的台幣金額，最多兩位小數');
+        amount.reportValidity();
+        return;
+      }
+      result={amount:Number(clean),...(due.disabled?{}:{dueDate:due.value})};
+      dialog.close();
+    });
+    dialog.addEventListener('close',()=>{dialog.remove();resolve(result);},{once:true});
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
 async function ccEditStatement(bank,month){
-  if(ccStatementWriteBusy)return;
-  if(!ccStatementCloudReady){
-    alert(ccStatementCloudError+'\n請先由 GAS 編輯器部署 v2.7.2，再重新開啟網站。');
-    return;
+  if(ccStatementWriteBusy || document.querySelector('dialog.cc-credit-settings[open]'))return;
+  if(!ccStatementCloudReady || !ccStatementDueSupported){
+    await ccRefreshStatementArchive({force:true});
+    if(!ccStatementCloudReady){alert(ccStatementCloudError);return;}
+    if(ccStatementWriteBusy || document.querySelector('dialog.cc-credit-settings[open]'))return;
   }
-  const old=ccStatementArchive[month]?.[bank];
-  // Format the existing bank statement as Taiwan dollars while keeping the saved amount numeric.
-  const formattedOld=old===undefined||old===null?'':('NT$'+Number(old).toLocaleString('zh-TW',{maximumFractionDigits:2}));
-  const value=prompt(bank+' '+month+' 銀行實際帳單金額（例如 NT$15,641；跨裝置同步，不修改交易 Sheet）',formattedOld);
-  if(value===null)return;
-  const clean=value.trim().replace(/^(?:NT\x24|NTD|TWD|＄|\x24|NT＄)\s*/i,'').replace(/,/g,'').trim();
-  if(!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(clean)||!Number.isFinite(Number(clean))||Number(clean)>1000000000){
-    alert('金額不正確，請輸入台幣金額，例如 NT$15,641（最多兩位小數）');return;
-  }
-  if(!confirm('確認把 '+bank+' '+month+' 銀行帳單核對金額 NT$'+Number(clean).toLocaleString()+' 儲存到雲端？\n不會修改任何刷卡交易。'))return;
+  const revision=ccStatementRevision;
+  const values=await ccStatementForm(bank,month);
+  if(!values || ccStatementWriteBusy)return;
   ccStatementWriteBusy=true;
   try{
     const canAuthorize=ccSupportsPaymentBackend(ccStatementBackendVersion);
@@ -115,9 +161,10 @@ async function ccEditStatement(bank,month){
         adminKey=''; // 不保存管理密碼
       }
     }
-    const data=await postToApi({action:'updateVerifiedStatement',bank,month,amount:Number(clean),revision:ccStatementRevision,...(deviceToken?{deviceToken}:{adminKey})});
-    if(!data?.archive||!data?.revision)throw Error('雲端尚未確認儲存，請重新讀取核對金額');
+    const data=await postToApi({action:'updateVerifiedStatement',bank,month,...values,revision,...(deviceToken?{deviceToken}:{adminKey})});
+    if(!data?.archive||!data?.revision||(Object.hasOwn(values,'dueDate')&&!data.dueDates))throw Error('雲端尚未確認儲存，請重新讀取核對金額');
     ccStatementArchive=data.archive;
+    if(data.dueDates){ccStatementDueDates=data.dueDates;ccStatementDueSupported=true;}
     ccStatementRevision=data.revision;
     ccStatementCloudReady=true;
     ccStatementCloudError='';
@@ -125,7 +172,7 @@ async function ccEditStatement(bank,month){
     ccSaveStatementSnapshot();
     renderBillingOverview();
     if(typeof renderReminders==='function')void renderReminders();
-    alert('銀行帳單金額已儲存到雲端，可在其他裝置重新開啟網頁查看。');
+    alert('銀行帳單已儲存到雲端，可在其他裝置重新開啟網頁查看。');
   }catch(err){
     // 不確定是否已送達 GAS 時，一律重新讀取雲端；不可將本機值冒充雲端成功。
     if(/裝置授權已過期|裝置授權無效|裝置授權已.*撤銷/.test(String(err.message||''))){try{localStorage.removeItem(CC_DEVICE_TOKEN_KEY);}catch(_){}}
@@ -234,9 +281,9 @@ function ccDueDateForClosedCycle(cycle,paymentDueDay){
   if(due.getDate()!==Number(paymentDueDay))return null;
   return due;
 }
-function ccDueDateLabel(cycle,paymentDueDay){
-  const due=ccDueDateForClosedCycle(cycle,paymentDueDay);
-  return due?(due.getMonth()+1)+'/'+due.getDate()+' 繳款':'繳款日待確認';
+function ccDueDateLabel(bank,cycle){
+  const due=ccStatementDueDate(bank,dateToInput(cycle.e).slice(0,7));
+  return due?due.slice(5).replace('-','/')+' 繳款':'待填截止日';
 }
 
 function monthLabelFromCycle(cycle){
@@ -403,7 +450,7 @@ function renderBillingOverview(){
     const openCycle = activeCycleForBank(cfg.cycleStartDay, now, bank);
     if(!closedCycle){
       const openRaw=records.filter(r=>r.bank===bank && belongsToCycle(r,openCycle));
-      cards.push('<div class="billing-card '+bankClass(bank)+'"><div class="billing-head"><strong>'+esc(bank)+'</strong><span>結帳 '+(openCycle.e.getMonth()+1)+'/'+openCycle.e.getDate()+'｜'+ccDueDateLabel(openCycle,cfg.paymentDueDay)+'</span></div><div class="billing-cycle-label">首期累積｜'+rangeText(openCycle)+'</div><div class="billing-amount">'+moneyText(sumTwd(openRaw))+'</div>'+cycleMismatchNotice(bank,openCycle)+pendingCycleHtml(bank,openCycle)+'<div class="billing-note">首期依實際 Google Sheet 分頁計算；前一期資訊尚未確認，不推算上一期應繳金額。</div></div>');
+      cards.push('<div class="billing-card '+bankClass(bank)+'"><div class="billing-head"><strong>'+esc(bank)+'</strong><span>結帳 '+(openCycle.e.getMonth()+1)+'/'+openCycle.e.getDate()+'｜'+ccDueDateLabel(bank,openCycle)+'</span></div><div class="billing-cycle-label">首期累積｜'+rangeText(openCycle)+'</div><div class="billing-amount">'+moneyText(sumTwd(openRaw))+'</div>'+cycleMismatchNotice(bank,openCycle)+pendingCycleHtml(bank,openCycle)+'<div class="billing-note">首期依實際 Google Sheet 分頁計算；前一期資訊尚未確認，不推算上一期應繳金額。</div></div>');
       return;
     }
     const snapshotKey = dateToInput(closedCycle.e).slice(0,7);
@@ -454,7 +501,7 @@ function renderBillingOverview(){
       <div class="billing-card ${bankClass(bank)}">
         <div class="billing-head">
           <strong>${esc(bank)}</strong>
-          <span>結帳 ${bankPaid ? openCycle.e.getMonth()+1 : closedCycle.e.getMonth()+1}/${bankPaid ? openCycle.e.getDate() : closedCycle.e.getDate()}｜${ccDueDateLabel(bankPaid ? openCycle : closedCycle,cfg.paymentDueDay)}</span>
+          <span>結帳 ${bankPaid ? openCycle.e.getMonth()+1 : closedCycle.e.getMonth()+1}/${bankPaid ? openCycle.e.getDate() : closedCycle.e.getDate()}｜${ccDueDateLabel(bank,bankPaid ? openCycle : closedCycle)}</span>
         </div>
 
         <div class="billing-cycle-label">${bankPaid ? `本期累積消費（${rangeText(openCycle)}）` : verified ? "上期帳單（已確認）" : "上期帳單（尚未核對）"}</div>
@@ -463,13 +510,14 @@ function renderBillingOverview(){
         ${bankPaid ? `<div class="billing-note">上期帳單已繳；「分析」可查看各期消費統計。</div>` : ""}
         ${bankPaid && closedRaw.some(r=>(r.status||"刷")==="刷") ? `<div class="billing-note">本期交易進度尚待同步，請使用上方提醒區完成。</div>` : ""}
         ${!bankPaid && !verified && payable.length && !payableMissing ? '<div class="billing-warning">以上為 Google Sheet 上期交易明細加總（估算），尚非銀行正式帳單；請核對後再登記。</div>' : ''}
-        <button type="button" data-cc-statement="${esc(bank)}" data-month="${esc(snapshotKey)}">登記／修正銀行帳單金額</button>
+        <button type="button" data-cc-statement="${esc(bank)}" data-month="${esc(snapshotKey)}">登記／修正帳單金額與截止日</button>
+        ${ccStatementCloudReady && verified && ((!bankPaid && knownStatement>0) || (bankPaid && closedRaw.some(r=>(r.status||'刷')==='刷'))) ? `<button type="button" class="billing-sync-paid" data-bank="${esc(bank)}" data-pay-month="${esc(snapshotKey)}">${bankPaid?'完成本期交易同步':'完成本期繳費'}</button>` : ''}
         <div class="billing-note">${ccStatementCloudReady ? "核對金額已由 GAS 雲端同步；不修改交易 Google Sheet。" : esc(ccStatementCloudError)}</div>
         ${!bankPaid ? `<div class="billing-note">上期交易明細淨額：<strong>${moneyText(estimatedPayable)}</strong>（依 Sheet 分頁計算；搬移後會變動，已核對銀行帳單金額不會自動改寫）</div>` : ''}
         ${payableMissing ? `<div class="billing-warning">另有 ${payableMissing} 筆尚未補台幣金額</div>` : ''}
 
         ${!bankPaid ? `<div class="billing-next-box">
-          <div><span>本期累積消費（${rangeText(openCycle)}）｜結帳 ${openCycle.e.getMonth()+1}/${openCycle.e.getDate()}｜${ccDueDateLabel(openCycle,cfg.paymentDueDay)}</span></div>
+          <div><span>本期累積消費（${rangeText(openCycle)}）｜結帳 ${openCycle.e.getMonth()+1}/${openCycle.e.getDate()}｜${ccDueDateLabel(bank,openCycle)}</span></div>
           <strong>${moneyText(sumTwd(nextAccumulated))}</strong>
         </div>` : ""}
         ${cycleMismatchNotice(bank,openCycle)}
@@ -496,6 +544,7 @@ function renderBillingOverview(){
   root.innerHTML = cards.join('');
 
   root.querySelectorAll('[data-cc-statement]').forEach(btn=>btn.addEventListener('click',()=>ccEditStatement(btn.dataset.ccStatement,btn.dataset.month)));
+  root.querySelectorAll('[data-pay-month]').forEach(btn=>btn.addEventListener('click',()=>ccFinishCycleBill(btn.dataset.bank,btn.dataset.payMonth)));
   root.querySelectorAll('[data-billing-bank]').forEach(btn => {
     btn.addEventListener('click', () => toggleBillingDetail(btn.dataset.billingBank));
   });

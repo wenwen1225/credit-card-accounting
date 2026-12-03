@@ -125,16 +125,6 @@ function ccCreditCycleMonth(bank, tab){
   // 雲端核對帳單依結帳月份存放；台新／富邦繳款日落在下個月，不能用繳款月份配對。
   return dateToInput(cycle.e).slice(0,7);
 }
-// 帳單鍵為結帳月份，繳款日可能落在下一個月。
-function ccCreditDueDate(bank,month){
-  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(String(month)))return '';
-  const cfg=APP_CONFIG.banks[bank];
-  if(!Number.isInteger(cfg?.cycleStartDay) || !Number.isInteger(cfg?.paymentDueDay))return '';
-  const [year,m]=month.split('-').map(Number);
-  const end=new Date(year,m-1,cfg.cycleStartDay-1,12);
-  const due=ccDueDateForClosedCycle({e:end},cfg.paymentDueDay);
-  return due?dateToInput(due):'';
-}
 // 舊版「下期」在原 Sheet 留有刷卡紀錄、下一期另增「上期剩餘」。
 // 只有確認下一期有金額相同的承接紀錄，才排除原列占額。
 function ccCreditNextTab(tab){
@@ -177,6 +167,7 @@ function ccCreditCalculate(bank, rows, archive, payments){
   for(const month of Object.keys(archive||{}))if(archive[month]?.[bank]!==undefined && !groups.has(month))groups.set(month,[]);
   let billed=0, unbilled=0, missing=0;
   const dueDates=new Set();
+  let missingDueDate=false;
   for(const [month,items] of groups){
     const statement=archive?.[month]?.[bank], payment=payments?.[month]?.[bank];
     const verified=typeof statement==='number' && Number.isFinite(statement) && statement>=0;
@@ -184,7 +175,7 @@ function ccCreditCalculate(bank, rows, archive, payments){
     if(verified && payment?.paid===true && Number(payment.amount)===statement)continue;
     if(verified){
       billed+=statement;
-      if(statement>0){const due=ccCreditDueDate(bank,month);if(due)dueDates.add(due);}
+      if(statement>0){const due=ccStatementDueDate(bank,month);if(due)dueDates.add(due);else missingDueDate=true;}
       continue;
     }
     const unpaid=items.filter(r=>(r.status||'刷')!=='繳' && !legacyDeferred.has(ccSourceKey(r.source)));
@@ -192,7 +183,7 @@ function ccCreditCalculate(bank, rows, archive, payments){
     unbilled+=sumTwd(unpaid);
   }
   const used=Math.max(0,Math.round((billed+unbilled)*100)/100);
-  return {billed,unbilled,used,missing,dueDates:[...dueDates].sort(),available:CC_CREDIT_LIMITS[bank]-used};
+  return {billed,unbilled,used,missing,missingDueDate,dueDates:[...dueDates].sort(),available:CC_CREDIT_LIMITS[bank]-used};
 }
 const ccCreditDetailOpen={};
 let ccCreditSyncOpen=false;
@@ -212,7 +203,7 @@ function ccRenderCreditLimits(){
     if(displayRows){try{result=ccCreditCalculate(bank,displayRows,displayArchive,displayPayments);}catch(e){error=e.message;}}
     const valid=result && !result.missing && limit!==null;
     const percent=valid?Math.min(100,result.used/limit*100):0;
-    const dates=valid?result.dueDates.map(d=>'<time class="cc-credit-due-date" datetime="'+d+'" title="繳費期限：'+d.replace(/-/g,'/')+'" aria-label="繳費期限：'+d.replace(/-/g,'/')+'">'+d.slice(5).replace('-','/')+' 繳</time>').join(''):'';
+    const dates=valid?result.dueDates.map(d=>'<time class="cc-credit-due-date" datetime="'+d+'" title="繳費期限：'+d.replace(/-/g,'/')+'" aria-label="繳費期限：'+d.replace(/-/g,'/')+'">'+d.slice(5).replace('-','/')+' 繳</time>').join('')+(result.missingDueDate?'<span class="cc-credit-due-date">待填截止日</span>':''):'';
     return '<div class="billing-card '+bankClass(bank)+' cc-credit-card"><div class="cc-credit-main"><div><strong>'+esc(bank)+'</strong><small>估算可用額度</small></div><div class="billing-amount">'+(valid?moneyText(result.available):'待確認')+'</div></div>'+
       (valid?'<div class="cc-credit-due-row"><span class="cc-credit-due-label">已核對待繳</span><span class="cc-credit-due-dates">'+dates+'</span><strong class="'+(result.billed>0?'cc-credit-due-amount':'')+'">'+moneyText(result.billed)+'</strong></div>'+
       '<details class="cc-credit-extra" data-credit-bank="'+esc(bank)+'" '+(ccCreditDetailOpen[bank]?'open':'')+'><summary>額度明細</summary><div class="cc-credit-detail"><span>銀行共用額度</span><strong>'+moneyText(limit)+'</strong><span>已占用</span><strong>'+moneyText(result.used)+'</strong><span>其餘未繳消費（含未出帳）</span><strong>'+moneyText(result.unbilled)+'</strong></div><progress max="100" value="'+percent+'" aria-label="'+esc(bank)+'額度使用比例"></progress></details>'+

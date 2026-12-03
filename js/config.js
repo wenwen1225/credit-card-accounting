@@ -1,8 +1,8 @@
 const APP_CONFIG = {
   apiUrl: '/api/gas',
   version: {
-    frontend: '2026.11.09-v5.83',
-    expectedBackend: '2.8.19'
+    frontend: '2026.12.03-v5.84',
+    expectedBackend: '2.8.20'
   },
   storage: {
     paidKey: 'cc_demo_paid_v1',
@@ -38,13 +38,6 @@ const APP_CONFIG = {
 function ccSupportsPaymentBackend(version){
   return /^2\.7\.(?:1[1-9]|[2-9]\d)$/.test(String(version||'')) || /^2\.8(?:\.\d+)?$/.test(String(version||''));
 }
-function ccReminderEligible(cfg,now){
-  if(!cfg.paymentDueDay)return false;
-  const due=new Date(now.getFullYear(),now.getMonth(),cfg.paymentDueDay,12);
-  const start=new Date(due);start.setDate(start.getDate()-4);
-  return dateToInput(now)>=dateToInput(start) && (!cfg.firstPaymentDueDate || dateToInput(due)>=cfg.firstPaymentDueDate);
-}
-
 // 海外手續費補登起始帳期：舊帳期不補，已繳帳單不開放補登。
 // 使用交易日所屬的帳期，不以交易月份或繳費月份判斷。
 const CC_FEE_FIRST_CYCLES = Object.freeze({
