@@ -85,13 +85,23 @@
     return { setDate };
   }
 
-  setupDateSelectors({
+  const addSelectors = setupDateSelectors({
     hiddenId: 'dateInp',
     yearId: 'dateYear',
     monthId: 'dateMonth',
     dayId: 'dateDay',
     dispatchChange: true
   });
+
+  if (addSelectors) {
+    document.querySelectorAll('#dateShortcuts button').forEach(button => {
+      button.addEventListener('click', () => {
+        const date = new Date();
+        date.setDate(date.getDate() - Number(button.dataset.daysAgo));
+        addSelectors.setDate(`${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`);
+      });
+    });
+  }
 
   const editSelectors = setupDateSelectors({
     hiddenId: 'editDate',

@@ -6,7 +6,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>信用卡記帳</title>
-  <link rel="stylesheet" href="css/style.css?v=20261106-sidebar-v572">
+  <link rel="stylesheet" href="css/style.css?v=20261203-date-shortcuts">
   <link rel="stylesheet" href="css/analysis-extra.css?v=20261025-monthly-total-lavender">
 <style>
 .cc-original-amount{color:#386e9c!important;font-weight:600}
@@ -34,7 +34,19 @@
         <div class="field"><label>銀行</label><select id="bankSel"><option value="中信">中信</option><option value="國泰">國泰</option><option value="台新">台新</option><option value="富邦">富邦</option></select></div>
         <div class="field"><label>交易類型</label><select id="transactionTypeSel"><option value="purchase">消費</option><option value="refund">退刷</option><option value="points_offset" disabled>抵扣點數（需更新後端）</option></select><div id="transactionTypeHint" class="transaction-hint">一般刷卡消費。</div></div>
         <div class="field" id="cardField"><label>中信卡別</label><select id="cardSel"><option>無限卡VISA</option><option>UniOpen卡</option><option>line pay卡</option><option>無限卡JCB</option><option>Sogo聯名卡</option></select></div>
-        <div class="field"><label>刷卡日期</label><div class="date-select-row"><select id="dateYear" aria-label="年份"></select><select id="dateMonth" aria-label="月份"></select><select id="dateDay" aria-label="日期"></select></div><input id="dateInp" type="hidden"></div>
+        <div class="field">
+          <label>刷卡日期</label>
+          <div class="date-select-row">
+            <select id="dateYear" aria-label="年份"></select>
+            <select id="dateMonth" aria-label="月份"></select>
+            <select id="dateDay" aria-label="日期"></select>
+          </div>
+          <div id="dateShortcuts" class="date-shortcuts" role="group" aria-label="快速選擇刷卡日期">
+            <button type="button" data-days-ago="0">今天</button>
+            <button type="button" data-days-ago="1">昨天</button>
+          </div>
+          <input id="dateInp" type="hidden">
+        </div>
         <div class="field"><label>進度</label><select id="statusSel"><option>刷</option><option>繳</option></select></div>
         <div class="cycle"><small>預計寫入帳期</small><strong id="cycleTitle"></strong><p id="cycleRange"></p></div>
         <div class="field"><label>項目</label><input id="itemInp" placeholder="例如：Olive Young"></div>
@@ -94,7 +106,7 @@
   <div id="editModal" class="modal"><div class="sheet"><div class="sheetHead"><h3>修改刷卡紀錄</h3><button id="closeEdit" class="close">✕</button></div><input id="editId" type="hidden"><div class="field"><label>銀行</label><select id="editBank"><option>中信</option><option>國泰</option><option>台新</option><option>富邦</option></select></div><div class="field" id="editCardField"><label>中信卡別</label><select id="editCard"><option>無限卡VISA</option><option>UniOpen卡</option><option>line pay卡</option><option>無限卡JCB</option><option>Sogo聯名卡</option></select></div><div class="field"><label>日期</label><div class="date-select-row"><select id="editDateYear" aria-label="修改年份"></select><select id="editDateMonth" aria-label="修改月份"></select><select id="editDateDay" aria-label="修改日期"></select></div><input id="editDate" type="hidden"></div><div class="field"><label>交易類型</label><select id="editTransactionType"><option value="purchase">消費</option><option value="refund">退刷</option><option value="points_offset" disabled>抵扣點數（需更新後端）</option></select></div><div class="field"><label>進度</label><select id="editStatus"><option>刷</option><option>繳</option></select></div><div class="field"><label>項目</label><input id="editItem"></div><div class="field"><label>台幣金額（必填）</label><div class="cc-currency-entry"><span class="cc-currency-prefix" aria-hidden="true">NT$</span><input id="editTwd" type="text" inputmode="decimal" autocomplete="off" required placeholder="0"></div></div><div class="row"><div class="field"><label>幣別</label><select id="editCurrency"><option value="">無</option><option>KRW</option><option>JPY</option><option>USD</option><option>EUR</option><option value="CNY">CNY</option></select></div><div class="field"><label>外幣金額</label><div class="cc-currency-entry"><span class="cc-currency-prefix" id="editForeignSymbol" aria-hidden="true">—</span><input id="editForeign" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></div></div></div><div id="editFeeField" class="field hidden"><label>海外手續費（NT$）</label><div class="cc-currency-entry"><span class="cc-currency-prefix" aria-hidden="true">NT$</span><input id="editOverseasFee" type="text" inputmode="decimal" autocomplete="off" placeholder="0（待補登）"></div><small>台幣金額為未含手續費的原始刷卡金額；儲存後由後端加總。</small></div><div class="field"><label>備註</label><textarea id="editNote"></textarea></div><div class="row"><button id="modalDelete" class="btn danger">刪除</button><button id="modalSave" class="btn primary">儲存修改</button></div></div></div>
 
   <script src="js/config.js?v=20261109-backend-2819-v579"></script>
-  <script src="js/date-select.js?v=20261025-syncfix-v551"></script>
+  <script src="js/date-select.js?v=20261203-date-shortcuts"></script>
   <script src="js/app.js?v=20261109-amount-bg-v581"></script>
   <script src="js/data-sync.js?v=20261109-credit-sync-v582"></script>
   <script src="js/offline-queue.js?v=20261109-credit-sync-v582"></script>
