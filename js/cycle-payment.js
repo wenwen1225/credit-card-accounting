@@ -38,6 +38,13 @@ const CC_DEFER_NOTE=/(?:^|[｜\s])下期(?:$|[｜\s])|延至下期|延下期/;
 function ccBillAmount(rows){
   return rows.reduce((n,r)=>n+(['refund','points_offset'].includes(r.transactionType)?-Math.abs(Number(r.twd)):Number(r.twd)),0);
 }
+// GAS v2.8.20 reads totals but updateRecord accepts the original amount.
+function ccPaymentOriginalAmount(row){
+  const total=Math.abs(Number(row.twd)),fee=Number(row.overseasFee||0);
+  if(!Number.isFinite(total)||!Number.isFinite(fee)||fee<0||fee>total)
+    throw Error('交易原始金額或手續費異常，已停止繳費同步');
+  return Math.round((total-fee)*100)/100;
+}
 async function ccFinishCycleBill(bank,month){
   if(ccCyclePaymentBusy)return;
   if(!/^\d{4}-\d{2}$/.test(month)){alert('帳單月份不正確');return;}
@@ -134,9 +141,11 @@ async function ccFinishCycleBill(bank,month){
     if(rows.length!==initialCount)throw Error('搬移後本期交易筆數異常：原 '+initialCount+' 筆，現 '+rows.length+' 筆，已停止修改');
     const expectedIds=new Set(rows.map(r=>[r.source?.spreadsheetId,r.source?.sheetName,r.source?.row].join('|')));
     if(expectedIds.size!==rows.length)throw Error('本期交易來源列號重複，已停止修改');
-    for(const row of rows.filter(r=>(r.status||'刷')==='刷')){
+    const pendingRows=rows.filter(r=>(r.status||'刷')==='刷');
+    pendingRows.forEach(ccPaymentOriginalAmount);
+    for(const row of pendingRows){
       ccCyclePaymentStatus(bank+' 更新交易進度 '+(updated+1)+'/'+planned);
-      const result=await postToApi({action:'updateRecord',record:{...row,status:'繳',foreignCurrency:row.currency||'',foreignAmount:row.foreign??null}});
+      const result=await postToApi({action:'updateRecord',record:{...row,twd:ccPaymentOriginalAmount(row),status:'繳',foreignCurrency:row.currency||'',foreignAmount:row.foreign==null?null:Math.abs(Number(row.foreign))}});
       if(!result?.record?.source?.rowHash)throw Error('交易進度未獲後端確認，請檢查 Sheet');
       updated++;
       if(typeof ccMarkLocalMutation==='function')ccMarkLocalMutation();
@@ -146,6 +155,10 @@ async function ccFinishCycleBill(bank,month){
     if(verifiedRows.length!==rows.length)throw Error('Sheet 回讀交易筆數不符：預期 '+rows.length+' 筆，實際 '+verifiedRows.length+' 筆');
     const verifiedIds=new Set(verifiedRows.map(r=>[r.source?.spreadsheetId,r.source?.sheetName,r.source?.row].join('|')));
     if(verifiedIds.size!==expectedIds.size || [...expectedIds].some(id=>!verifiedIds.has(id)))throw Error('Sheet 回讀交易來源不一致，請先核對');
+    const beforeById=new Map(rows.map(r=>[[r.source.spreadsheetId,r.source.sheetName,r.source.row].join('|'),r]));
+    const cents=n=>Math.round(Number(n||0)*100);
+    if(verifiedRows.some(r=>{const b=beforeById.get([r.source.spreadsheetId,r.source.sheetName,r.source.row].join('|'));return !b||cents(r.twd)!==cents(b.twd)||cents(r.overseasFee)!==cents(b.overseasFee);}))
+      throw Error('Sheet 回讀發現單筆金額或手續費變動，已停止整期繳費確認');
     const unconfirmed=verifiedRows.filter(r=>(r.status||'刷')!=='繳');
     if(unconfirmed.length)throw Error('Google Sheet 回讀後仍有 '+unconfirmed.length+' 筆未顯示「繳」，請確認 G 欄狀態；本次已更新 '+updated+' 筆');
     if(Math.round((ccBillAmount(verifiedRows)-amount)*100)!==0)
