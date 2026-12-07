@@ -436,8 +436,9 @@ async function renderReminders(){
     // 全年資料查詢若超時，會造成交易已同步但上方提醒顯示無法核對。
     // 提醒重用完整額度快照；寫入繳費前另行強制核對。
     const cachedRows=typeof ccCreditRows!=='undefined' && ccCreditRows!==null?ccCreditRows:null;
-    const results=await Promise.all(cycles.map(async ({bank,cycle})=>{
-      if(cachedRows)return cachedRows.filter(r=>r.bank===bank && r.source?.sheetName===cycle.tab);
+    const results=await Promise.all(cycles.map(async ({bank,cycle,bankPaid})=>{
+      // Paid statements must use the actual Sheet status, not the credit-limit snapshot.
+      if(cachedRows && !bankPaid)return cachedRows.filter(r=>r.bank===bank && r.source?.sheetName===cycle.tab);
       let lastError;
       for(let attempt=0;attempt<2;attempt++){
         try{
