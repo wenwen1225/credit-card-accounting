@@ -88,7 +88,7 @@ renderRecords = function(){
       <div class="record ${bankClass(r.bank)} ${isRefund ? 'refund-record' : ''}">
         <div class="rtop">
           <div>
-            <div class="date">${esc(r.date)}</div>
+            <div class="date">${esc(ccDateWithWeekday(r.date))}</div>
             <div class="item">${isRefund ? '<span class="refund-badge">退刷</span>' : ''}${esc(r.item)}</div>
           </div>
           <div class="bank">${esc(r.bank)}${r.card?'・'+esc(r.card):''}</div>
@@ -111,7 +111,7 @@ renderPending = function(){
   if(!list.length){ pendingList.innerHTML='<div class="empty">目前沒有待補台幣金額</div>'; return; }
   pendingList.innerHTML = list.map(r => {
     const isRefund = recordTransactionType(r) === 'refund';
-    return `<div class="record ${bankClass(r.bank)} ${isRefund ? 'refund-record' : ''}"><div class="date">${esc(r.date)}</div><div class="item">${isRefund ? '<span class="refund-badge">退刷</span>' : ''}${esc(r.item)}</div><div class="money ${isRefund ? 'refund-money' : ''}">${isRefund ? '-' : ''}${esc(r.currency)} ${Math.abs(Number(r.foreign)).toLocaleString()}</div><div class="meta">${esc(r.bank)}・待補台幣</div><div class="rfoot"><span class="status">待補</span><button class="mini edit" onclick="openEdit(${r.id})">補金額</button></div></div>`;
+    return `<div class="record ${bankClass(r.bank)} ${isRefund ? 'refund-record' : ''}"><div class="date">${esc(ccDateWithWeekday(r.date))}</div><div class="item">${isRefund ? '<span class="refund-badge">退刷</span>' : ''}${esc(r.item)}</div><div class="money ${isRefund ? 'refund-money' : ''}">${isRefund ? '-' : ''}${esc(r.currency)} ${Math.abs(Number(r.foreign)).toLocaleString()}</div><div class="meta">${esc(r.bank)}・待補台幣</div><div class="rfoot"><span class="status">待補</span><button class="mini edit" onclick="openEdit(${r.id})">補金額</button></div></div>`;
   }).join('');
 };
 
