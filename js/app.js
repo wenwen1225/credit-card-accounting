@@ -1,3 +1,10 @@
+function ccDateWithWeekday(value){
+  const s=String(value??'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return s;
+  const d=new Date(s+'T00:00:00Z');
+  if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==s)return s;
+  return s+'('+'日一二三四五六'[d.getUTCDay()]+')';
+}
 const PAY_KEY = APP_CONFIG.storage.paidKey;
 const API_URL = APP_CONFIG.apiUrl;
 
@@ -326,11 +333,11 @@ function renderRecords(){
   const waitingHtml=pending.map(x=>{
     const r=x.record||{};
     const status=x.state==='uncertain'?'同步結果未確認':x.state==='sending'?'同步中':'待同步';
-    return `<div class="record ${bankClass(r.bank)}"><div class="rtop"><div><div class="date">${esc(r.date)}</div><div class="item">${esc(r.item)}</div></div><div class="bank">${esc(r.bank)}</div></div><div class="money">${fmtMoney((Number(r.twd)||0)*(r.transactionType==='refund'?-1:1))}</div>${r.foreignCurrency&&r.foreignAmount!==null&&r.foreignAmount!==undefined&&r.foreignAmount!==""&&Math.abs(Number(r.foreignAmount))>0?`<div class="meta">外幣：${esc(r.foreignCurrency||"未指定")}｜外幣金額：${esc(ccForeignDisplay(r.foreignCurrency,r.foreignAmount))}</div>`:""}${r.note?`<div class="meta">備註：${esc(r.note)}</div>`:""}<div class="meta">交易類型：${r.transactionType==="refund"?"退刷":"消費"}</div><div class="rfoot"><span class="status">${status}・暫存於本機</span></div></div>`;
+    return `<div class="record ${bankClass(r.bank)}"><div class="rtop"><div><div class="date">${esc(ccDateWithWeekday(r.date))}</div><div class="item">${esc(r.item)}</div></div><div class="bank">${esc(r.bank)}</div></div><div class="money">${fmtMoney((Number(r.twd)||0)*(r.transactionType==='refund'?-1:1))}</div>${r.foreignCurrency&&r.foreignAmount!==null&&r.foreignAmount!==undefined&&r.foreignAmount!==""&&Math.abs(Number(r.foreignAmount))>0?`<div class="meta">外幣：${esc(r.foreignCurrency||"未指定")}｜外幣金額：${esc(ccForeignDisplay(r.foreignCurrency,r.foreignAmount))}</div>`:""}${r.note?`<div class="meta">備註：${esc(r.note)}</div>`:""}<div class="meta">交易類型：${r.transactionType==="refund"?"退刷":"消費"}</div><div class="rfoot"><span class="status">${status}・暫存於本機</span></div></div>`;
   }).join('');
   const savedHtml=list.map(r=>`
     <div class="record ${bankClass(r.bank)}">
-      <div class="rtop"><div><div class="date">${esc(r.date)}</div><div class="item">${esc(r.item)}</div></div><div class="bank">${esc(r.bank)}${r.card?'・'+esc(r.card):''}</div></div>
+      <div class="rtop"><div><div class="date">${esc(ccDateWithWeekday(r.date))}</div><div class="item">${esc(r.item)}</div></div><div class="bank">${esc(r.bank)}${r.card?'・'+esc(r.card):''}</div></div>
       <div class="money">${fmtMoney(r.twd)}</div>
       ${r.foreign!==null&&r.foreign!==undefined&&r.foreign!=='' ? `<div class="meta">外幣：${esc(r.currency||'未指定')}</div><div class="meta">外幣金額：${esc(ccForeignDisplay(r.currency,r.foreign))}</div>` : ''}
       ${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}
@@ -342,7 +349,7 @@ function renderRecords(){
 function renderPending(){
   const list = records.filter(r => Number(r.foreign) > 0 && !(Number(r.twd) > 0)).sort(ccNewestFirst);
   if(!list.length){ pendingList.innerHTML='<div class="empty">目前沒有待補台幣金額</div>'; return; }
-  pendingList.innerHTML = list.map(r => `<div class="record ${bankClass(r.bank)}"><div class="date">${esc(r.date)}</div><div class="item">${esc(r.item)}</div><div class="money">${esc(r.currency)} ${Number(r.foreign).toLocaleString()}</div><div class="meta">${esc(r.bank)}・待補台幣</div><div class="rfoot"><span class="status">待補</span><button class="mini edit" onclick="openEdit(${r.id})">補金額</button></div></div>`).join('');
+  pendingList.innerHTML = list.map(r => `<div class="record ${bankClass(r.bank)}"><div class="date">${esc(ccDateWithWeekday(r.date))}</div><div class="item">${esc(r.item)}</div><div class="money">${esc(r.currency)} ${Number(r.foreign).toLocaleString()}</div><div class="meta">${esc(r.bank)}・待補台幣</div><div class="rfoot"><span class="status">待補</span><button class="mini edit" onclick="openEdit(${r.id})">補金額</button></div></div>`).join('');
 }
 
 function openEdit(id){
