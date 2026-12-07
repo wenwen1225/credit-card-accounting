@@ -138,7 +138,7 @@ renderRecords = function(){
     return `
       <div class="record ${bankClass(r.bank)} ${isRefund || isPoints ? 'refund-record' : ''}">
         <div class="rtop">
-          <div><div class="date">${esc(r.date)}</div><div class="item">${isRefund ? '<span class="refund-badge">退刷</span>' : isPoints ? '<span class="refund-badge">抵扣點數</span>' : ''}${esc(r.item)}</div></div>
+          <div><div class="date">${esc(ccDateWithWeekday(r.date))}</div><div class="item">${isRefund ? '<span class="refund-badge">退刷</span>' : isPoints ? '<span class="refund-badge">抵扣點數</span>' : ''}${esc(r.item)}</div></div>
           <div class="bank">${esc(r.bank)}${r.bank==='中信' && r.card?'・'+esc(r.card):''}</div>
         </div>
         <div class="money ${isRefund || isPoints ? 'refund-money' : ''}">${transactionMoneyText(r)}</div>
