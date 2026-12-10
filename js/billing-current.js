@@ -232,7 +232,7 @@ function ccBillingFeeTotal(list){
   return Math.round(list.reduce((sum,r)=>{const fee=Number(r.overseasFee);return sum+(Number.isFinite(fee)?fee:0);},0)*100)/100;
 }
 function ccBillingFeeHtml(list,label='本期海外手續費合計'){
-  return `<div class="billing-note cc-statement-fee-total">${label}：<strong>${moneyText(ccBillingFeeTotal(list))}</strong><small>（已含於交易入帳總額）</small></div>`;
+  return `<div class="billing-note cc-statement-fee-total">${label}：<strong>${ccBillingFeeTotal(list)===0?'無手續費':moneyText(ccBillingFeeTotal(list))}</strong>${ccBillingFeeTotal(list)===0?'':'<small>（已含於交易入帳總額）</small>'}</div>`;
 }
 function sumTwd(list){
   return list.reduce((sum, r) => {
