@@ -228,6 +228,12 @@ function activeCycleForBank(startDay, today, bank){
   return getBankCycle(bank, dateToInput(today));
 }
 
+function ccBillingFeeTotal(list){
+  return Math.round(list.reduce((sum,r)=>{const fee=Number(r.overseasFee);return sum+(Number.isFinite(fee)?fee:0);},0)*100)/100;
+}
+function ccBillingFeeHtml(list,label='本期海外手續費合計'){
+  return `<div class="billing-note cc-statement-fee-total">${label}：<strong>${moneyText(ccBillingFeeTotal(list))}</strong><small>（已含於交易入帳總額）</small></div>`;
+}
 function sumTwd(list){
   return list.reduce((sum, r) => {
     const amount=Number(r.twd)||0;
@@ -440,6 +446,7 @@ function renderBillingOverview(){
           </div>
           <div class="billing-cycle-label">${label}應繳（目前累積）</div>
           <div class="billing-amount">${moneyText(sumTwd(currentMonthRecords))}</div>
+          ${ccBillingFeeHtml(currentMonthRecords)}
           ${missing ? `<div class="billing-warning">另有 ${missing} 筆尚未補台幣金額</div>` : ''}
           <div class="billing-note">目前先以 ${label} 已記錄交易估算；確認結帳日後會改成正式帳期。</div>
         </div>`);
@@ -450,7 +457,7 @@ function renderBillingOverview(){
     const openCycle = activeCycleForBank(cfg.cycleStartDay, now, bank);
     if(!closedCycle){
       const openRaw=records.filter(r=>r.bank===bank && belongsToCycle(r,openCycle));
-      cards.push('<div class="billing-card '+bankClass(bank)+'"><div class="billing-head"><strong>'+esc(bank)+'</strong><span>結帳 '+(openCycle.e.getMonth()+1)+'/'+openCycle.e.getDate()+'｜'+ccDueDateLabel(bank,openCycle)+'</span></div><div class="billing-cycle-label">首期累積｜'+rangeText(openCycle)+'</div><div class="billing-amount">'+moneyText(sumTwd(openRaw))+'</div>'+cycleMismatchNotice(bank,openCycle)+pendingCycleHtml(bank,openCycle)+'<div class="billing-note">首期依實際 Google Sheet 分頁計算；前一期資訊尚未確認，不推算上一期應繳金額。</div></div>');
+      cards.push('<div class="billing-card '+bankClass(bank)+'"><div class="billing-head"><strong>'+esc(bank)+'</strong><span>結帳 '+(openCycle.e.getMonth()+1)+'/'+openCycle.e.getDate()+'｜'+ccDueDateLabel(bank,openCycle)+'</span></div><div class="billing-cycle-label">首期累積｜'+rangeText(openCycle)+'</div><div class="billing-amount">'+moneyText(sumTwd(openRaw))+'</div>'+ccBillingFeeHtml(openRaw)+cycleMismatchNotice(bank,openCycle)+pendingCycleHtml(bank,openCycle)+'<div class="billing-note">首期依實際 Google Sheet 分頁計算；前一期資訊尚未確認，不推算上一期應繳金額。</div></div>');
       return;
     }
     const snapshotKey = dateToInput(closedCycle.e).slice(0,7);
@@ -474,10 +481,6 @@ function renderBillingOverview(){
     const estimatedPayable = sumTwd(payable);
     // 手續費只依該帳期實際所在 Sheet 分頁加總，不因原刷卡日期落在別月而重複計入。
     // GAS 的海外手續費已包含在台幣入帳總額中，此處僅供核對顯示，絕不再加到應繳。
-    const statementOverseasFee = payable.reduce((total, r) => {
-      const fee = Number(r.overseasFee);
-      return total + (Number.isFinite(fee) && fee > 0 ? fee : 0);
-    }, 0);
     const nextMissing = nextAccumulated.filter(r => r.twd === null || r.twd === '').length;
     const isOpen = Boolean(billingDetailOpen[bank]);
 
@@ -506,7 +509,7 @@ function renderBillingOverview(){
 
         <div class="billing-cycle-label">${bankPaid ? `本期累積消費（${rangeText(openCycle)}）` : verified ? "上期帳單（已確認）" : "上期帳單（尚未核對）"}</div>
         <div class="billing-amount">${bankPaid ? moneyText(sumTwd(nextAccumulated)) : verified ? moneyText(knownStatement) : (payable.length && !payableMissing ? moneyText(estimatedPayable) : "待確認")}</div>
-        ${verified && !bankPaid ? `<div class="billing-note cc-statement-fee-total">本期海外手續費總計：<strong>${moneyText(statementOverseasFee)}</strong><small>（已包含在帳期交易入帳金額中，不重複加計）</small></div>` : ''}
+        ${ccBillingFeeHtml(bankPaid ? nextAccumulated : payable)}
         ${bankPaid ? `<div class="billing-note">上期帳單已繳；「分析」可查看各期消費統計。</div>` : ""}
         ${bankPaid && closedRaw.some(r=>(r.status||"刷")==="刷") ? `<div class="billing-note">本期交易進度尚待同步，請使用上方提醒區完成。</div>` : ""}
         ${!bankPaid && !verified && payable.length && !payableMissing ? '<div class="billing-warning">以上為 Google Sheet 上期交易明細加總（估算），尚非銀行正式帳單；請核對後再登記。</div>' : ''}
@@ -519,7 +522,7 @@ function renderBillingOverview(){
         ${!bankPaid ? `<div class="billing-next-box">
           <div><span>本期累積消費（${rangeText(openCycle)}）｜結帳 ${openCycle.e.getMonth()+1}/${openCycle.e.getDate()}｜${ccDueDateLabel(bank,openCycle)}</span></div>
           <strong>${moneyText(sumTwd(nextAccumulated))}</strong>
-        </div>` : ""}
+        </div>${ccBillingFeeHtml(nextAccumulated,'累積帳期海外手續費合計')}` : ""}
         ${cycleMismatchNotice(bank,openCycle)}
         ${pendingCycleHtml(bank,openCycle)}
         ${nextMissing ? `<div class="billing-warning soft">${accumulatingMonthLabel}另有 ${nextMissing} 筆尚未補台幣金額</div>` : ''}
