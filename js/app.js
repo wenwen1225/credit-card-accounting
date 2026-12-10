@@ -352,25 +352,28 @@ function renderPending(){
   pendingList.innerHTML = list.map(r => `<div class="record ${bankClass(r.bank)}"><div class="date">${esc(ccDateWithWeekday(r.date))}</div><div class="item">${esc(r.item)}</div><div class="money">${esc(r.currency)} ${Number(r.foreign).toLocaleString()}</div><div class="meta">${esc(r.bank)}・待補台幣</div><div class="rfoot"><span class="status">待補</span><button class="mini edit" onclick="openEdit(${r.id})">補金額</button></div></div>`).join('');
 }
 
-function openEdit(id){
+let ccEditingSource=null,ccEditingFeeOnly=false;
+function openEdit(id,feeOnly=false){
   const r=records.find(x=>x.id===id); if(!r) return;
   if(typeof ccFeeEditIsPending==='function' && ccFeeEditIsPending(r.source)){alert('這筆交易修改正在背景同步或尚待核對，請先確認結果。');return;}
+  ccEditingSource={...r.source}; ccEditingFeeOnly=feeOnly; editBank.disabled=true;
   editId.value=r.id; editTransactionType.value=typeof recordTransactionType==='function'?recordTransactionType(r):'purchase'; editBank.value=r.bank; if(r.bank==='中信' && r.card && !Array.from(editCard.options).some(o=>o.value===r.card)){const option=new Option(r.card,r.card);editCard.add(option);} editCard.value=r.bank==='中信'?(r.card||APP_CONFIG.banks['中信'].cards[0]):APP_CONFIG.banks['中信'].cards[0]; ccUpdateEditCardVisibility(); editDate.value=r.date; editStatus.value=r.status||'刷'; editItem.value=r.item; editTwd.value=r.twd==null?'':ccMoneyPretty(Math.max(0,Math.abs(Number(r.twd))-(ccFeeCanEdit(r)?(Number(r.overseasFee)||0):0))); editCurrency.value=Number(r.foreign)>0?(r.currency||''):''; editForeign.value=Number(r.foreign)>0?ccMoneyPretty(r.foreign):''; ccSetForeignSymbol(editCurrency,'editForeignSymbol'); editFeeField.classList.toggle('hidden',!(Number(r.foreign)>0)||!ccFeeCanEdit(r)); editOverseasFee.value=Number(r.overseasFee)>0?ccMoneyPretty(r.overseasFee):''; editNote.value=r.note||''; editModal.classList.add('show');
 }
 closeEdit.addEventListener('click',()=>editModal.classList.remove('show'));
 editModal.addEventListener('click',e=>{ if(e.target===editModal) editModal.classList.remove('show'); });
 
 modalSave.addEventListener('click', async()=>{
-  const id=Number(editId.value), r=records.find(x=>x.id===id); if(!r||!r.source) return;
+  const r=records.find(x=>x.source && ccEditingSource && x.source.spreadsheetId===ccEditingSource.spreadsheetId && x.source.sheetName===ccEditingSource.sheetName && x.source.row===ccEditingSource.row && x.source.rowHash===ccEditingSource.rowHash); if(!r){alert('原始交易已更新，請關閉視窗後重新開啟修改。');return;} const id=r.id;
   if(!ccMoneyValid(editTwd.value)){alert('台幣金額為必填，請輸入大於 0 的金額');editTwd.focus();return;}
   const editForeignText=ccMoneyRaw(editForeign.value);
   if(Boolean(editCurrency.value)!==Boolean(editForeignText)){alert('幣別與外幣金額必須同時填寫，或同時留空');return;}
   if(editForeignText && (!Number.isFinite(Number(editForeignText)) || Number(editForeignText)<=0)){alert('請輸入大於 0 的外幣金額');editForeign.focus();return;}
-  const canEditFee=ccFeeCanEdit(r)&&ccFeeCycleEligible(editBank.value,editDate.value);
+  const canEditFee=ccFeeCanEdit(r)&&ccFeeCycleEligible(r.bank,r.date);
   let fee=Number(r.overseasFee)||0;try{if(canEditFee&&editForeignText)fee=ccFeeInputValue(editOverseasFee);else if(canEditFee&&!editForeignText)fee=0;}catch(err){alert(err.message);editOverseasFee.focus();return;}
   if(editTransactionType.value==='points_offset' && !(await ccCheckPointsBackend())){alert('後端尚未支援點數抵扣，禁止修改成此類型。');return;}
   if(editTransactionType.value==='points_offset' && editForeignText){alert('點數抵扣不支援外幣。');return;}
-  const updated={...r,transactionType:editTransactionType.value,overseasFee:fee,bank:editBank.value,card:editBank.value==='中信'?editCard.value:'',date:editDate.value,status:editStatus.value,item:editItem.value.trim(),twd:ccMoneyValid(editTwd.value)?ccMoneyNumber(editTwd.value):null,currency:editCurrency.value,foreign:editForeignText?Number(editForeignText):null,note:editNote.value.trim(),foreignAmount:editForeignText?Number(editForeignText):null};
+  let updated={...r,transactionType:editTransactionType.value,overseasFee:fee,bank:r.bank,card:r.bank==='中信'?editCard.value:r.card,date:editDate.value,status:editStatus.value,item:editItem.value.trim(),twd:ccMoneyValid(editTwd.value)?ccMoneyNumber(editTwd.value):null,currency:editCurrency.value,foreign:editForeignText?Number(editForeignText):null,note:editNote.value.trim(),foreignAmount:editForeignText?Number(editForeignText):null};
+  if(ccEditingFeeOnly){if(!canEditFee){alert('此筆交易不支援補登手續費');return;} updated={...r,twd:Math.abs(Number(r.twd))-(Number(r.overseasFee)||0),overseasFee:fee,foreignAmount:r.foreign};}
   if(!r.source?.rowHash){alert('來源資訊尚未更新，請先從 Sheet 更新資料再修改。');return;}
   if((typeof ccIsFeeOnlyEdit==='function' && ccIsFeeOnlyEdit(r,updated)) || (typeof ccIsAmountOnlyEdit==='function' && ccIsAmountOnlyEdit(r,updated))){
     if(!ccFeeEditQueueRecord(r,updated))return;
