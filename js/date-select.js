@@ -121,8 +121,16 @@
     yearId: 'editDateYear',
     monthId: 'editDateMonth',
     dayId: 'editDateDay',
-    dispatchChange: false
+    dispatchChange: true
   });
+  if(editSelectors){
+    const input=document.getElementById('editDate');
+    const buttons=document.querySelectorAll('#editDateShortcuts button');
+    const value=b=>{const d=new Date();d.setDate(d.getDate()-Number(b.dataset.daysAgo));return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;};
+    const refresh=()=>buttons.forEach(b=>b.setAttribute('aria-pressed',String(input.value===value(b))));
+    buttons.forEach(b=>b.addEventListener('click',()=>editSelectors.setDate(value(b))));
+    input.addEventListener('change',refresh);refresh();
+  }
 
   // app.js 會在打開修改視窗時先把原始日期寫進 editDate；
   // 監看彈窗開啟，再把三個下拉選單同步成該筆日期。
