@@ -375,7 +375,7 @@ modalSave.addEventListener('click', async()=>{
   let updated={...r,transactionType:editTransactionType.value,overseasFee:fee,bank:r.bank,card:r.bank==='中信'?editCard.value:r.card,date:editDate.value,status:editStatus.value,item:editItem.value.trim(),twd:ccMoneyValid(editTwd.value)?ccMoneyNumber(editTwd.value):null,currency:editCurrency.value,foreign:editForeignText?Number(editForeignText):null,note:editNote.value.trim(),foreignAmount:editForeignText?Number(editForeignText):null};
   if(ccEditingFeeOnly){if(!canEditFee){alert('此筆交易不支援補登手續費');return;} updated={...r,twd:Math.abs(Number(r.twd))-(Number(r.overseasFee)||0),overseasFee:fee,foreignAmount:r.foreign};}
   if(!r.source?.rowHash){alert('來源資訊尚未更新，請先從 Sheet 更新資料再修改。');return;}
-  if((typeof ccIsFeeOnlyEdit==='function' && ccIsFeeOnlyEdit(r,updated)) || (typeof ccIsAmountOnlyEdit==='function' && ccIsAmountOnlyEdit(r,updated))){
+  if(typeof ccFeeEditQueueRecord==='function' && updated.date===r.date && updated.status===r.status){
     if(!ccFeeEditQueueRecord(r,updated))return;
     editModal.classList.remove('show');
     return;
