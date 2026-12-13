@@ -58,7 +58,7 @@ function ccFeeEditRender(){
   target.innerHTML='<strong>交易修改背景同步：'+(sending?'傳送中 '+sending+' 筆　':'')+(queued?'等待 '+queued+' 筆　':'')+(uncertain?'需核對 '+uncertain+' 筆':'')+'</strong>'+
     (ccFeeEditAlert?'<p>'+esc(ccFeeEditAlert)+'</p>':'')+
     (ccFeeEditQueue.length?'<div>'+ccFeeEditQueue.map(x=>
-      '<div style="margin-top:5px">'+esc(x.bank)+'・'+esc(x.item)+'：'+(x.kind==='amount'?'台幣金額 NT$'+Number(x.amount).toLocaleString('zh-TW'):'海外手續費 NT$'+Number(x.fee).toLocaleString('zh-TW'))+'（'+(x.state==='queued'?'待同步':x.state==='sending'?'正在同步':'結果不明，請到 Sheet 核對')+'）</div>'
+      '<div style="margin-top:5px">'+esc(x.bank)+'・'+esc(x.item)+'：'+(x.kind==='general'?'交易資料修改':x.kind==='amount'?'台幣金額 NT$'+Number(x.amount).toLocaleString('zh-TW'):'海外手續費 NT$'+Number(x.fee).toLocaleString('zh-TW'))+'（'+(x.state==='queued'?'待同步':x.state==='sending'?'正在同步':'結果不明，請到 Sheet 核對')+'）</div>'
     ).join('')+'</div>':'')+
     (uncertain?'<button type="button" id="ccFeeEditReviewBtn" style="margin-top:8px;padding:8px 12px;border-radius:9px;border:1px solid currentColor;background:transparent;cursor:pointer">核對 Sheet</button><button type="button" id="ccFeeEditClearBtn" style="margin:8px 0 0 8px;padding:8px 12px;border-radius:9px;border:1px solid currentColor;background:transparent;cursor:pointer">人工確認後解除鎖定</button>':'');
   target.querySelector('#ccFeeEditReviewBtn')?.addEventListener('click',()=>void ccFeeEditReview());
@@ -79,7 +79,7 @@ function ccFeeEditQueueRecord(before,after){
     alert('這家銀行還有新增交易待同步，請先完成同步後再補手續費。');return false;
   }
   if(ccFeeEditQueue.some(x=>x.state==='uncertain')){alert('先前的修改結果尚未確認，請先按「核對 Sheet」後再修改。');return false;}
-  const kind=ccIsAmountOnlyEdit(before,after)?'amount':'fee';
+  const kind=ccIsAmountOnlyEdit(before,after)?'amount':ccIsFeeOnlyEdit(before,after)?'fee':'general';
   const oldFee=Number(before.overseasFee)||0,fee=Number(after.overseasFee)||0;
   const amount=Number(after.twd);
   const sign=['refund','points_offset'].includes(recordTransactionType(after))?-1:1;
@@ -105,7 +105,7 @@ async function ccFeeEditReview(){
     let confirmed=0,unwritten=0,ambiguous=0;
     for(const entry of uncertain){
       const remote=cloud.records.find(r=>ccFeeEditSourceKey(r.source)===entry.key);
-      if(!remote){ambiguous++;continue;}
+      if(!remote||entry.kind==='general'){ambiguous++;continue;}
       const currentFee=Number(remote.overseasFee)||0;
       const currentTwd=Number(remote.twd);
       const correctTwd=entry.expectedTwd===undefined||Math.abs(currentTwd-entry.expectedTwd)<0.005;
@@ -132,7 +132,7 @@ async function ccFeeEditReview(){
   }catch(err){ccFeeEditAlert='核對失敗：'+String(err.message||err)+'。請勿重複送出。';ccFeeEditRender();}
 }
 async function ccFeeEditFlush(){
-  if(ccFeeEditBusy)return;
+  if(ccFeeEditBusy||ccFeeEditQueue.some(x=>x.state==='uncertain'))return;
   ccFeeEditBusy=true;
   try{
     while(true){
@@ -153,7 +153,7 @@ async function ccFeeEditFlush(){
         if(typeof saveRecordsCache==='function')saveRecordsCache(Number(window.ccSelectedDataYear||new Date().getFullYear()),'');
         ccFeeEditQueue=ccFeeEditQueue.filter(x=>x.id!==entry.id);
         ccFeeEditPersist();
-        ccFeeEditAlert='「'+entry.item+'」'+(entry.kind==='amount'?'台幣金額 NT$'+entry.amount.toLocaleString('zh-TW'):'海外手續費 NT$'+entry.fee.toLocaleString('zh-TW'))+' 已成功同步 Google Sheet。';
+        ccFeeEditAlert='「'+entry.item+'」'+(entry.kind==='general'?'交易資料修改':entry.kind==='amount'?'台幣金額 NT$'+entry.amount.toLocaleString('zh-TW'):'海外手續費 NT$'+entry.fee.toLocaleString('zh-TW'))+' 已成功同步 Google Sheet。';
         if(typeof renderCurrentRecords==='function')renderCurrentRecords('交易修改已同步 Google Sheet');
       }catch(err){
         entry.state='uncertain';
