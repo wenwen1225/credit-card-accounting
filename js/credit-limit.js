@@ -185,11 +185,12 @@ function ccCreditCalculate(bank, rows, archive, payments){
   const used=Math.max(0,Math.round((billed+unbilled)*100)/100);
   return {billed,unbilled,used,missing,missingDueDate,dueDates:[...dueDates].sort(),available:CC_CREDIT_LIMITS[bank]-used};
 }
-// 中信各卡別未繳消費：只按實際交易明細分卡，不分攤銀行共用額度或核對帳單金額。
-function ccCtbcCardTotals(rows,archive,payments){
+// 卡別明細分帳期顯示；不可把上期待繳金額混入本期未出帳金額。
+function ccCtbcCardTotals(rows,archive,payments,activeMonth){
   const bank='中信';
   const names=APP_CONFIG.banks[bank].cards;
-  const totals=new Map(names.map(name=>[name,{amount:0,missing:0}]));
+  const empty=()=>({current:0,closed:0,future:0,currentMissing:0,closedMissing:0,futureMissing:0});
+  const totals=new Map(names.map(name=>[name,empty()]));
   const canonical=new Map(names.map(name=>[name.toLowerCase(),name]));
   const items=ccUniqueSourceRecords(rows).filter(r=>r.bank===bank);
   const legacyDeferred=ccCreditLegacyDeferredKeys(bank,items);
@@ -201,25 +202,33 @@ function ccCtbcCardTotals(rows,archive,payments){
         payment?.paid===true && Number(payment.amount)===statement)continue;
     const raw=String(r.card||'').trim();
     const name=canonical.get(raw.toLowerCase()) || raw || '未填卡別';
-    if(!totals.has(name))totals.set(name,{amount:0,missing:0});
+    if(!totals.has(name))totals.set(name,empty());
     const entry=totals.get(name);
-    if(r.twd===null || r.twd===undefined || r.twd==='' || !Number.isFinite(Number(r.twd))){entry.missing++;continue;}
-    // 台幣入帳金額已包含海外手續費，退刷、抵扣點數依原有淨額規則扣除。
-    entry.amount+=signedTwd(r);
+    // 實際 Sheet 分頁（含上期剩餘）決定帳期，而非交易日期或畫面的月份篩選。
+    const bucket=month===activeMonth?'current':month<activeMonth?'closed':'future';
+    if(r.twd===null || r.twd===undefined || r.twd==='' || !Number.isFinite(Number(r.twd))){entry[bucket+'Missing']++;continue;}
+    // 台幣入帳金額已含手續費，退刷及點數抵扣已按淨額扣除。
+    entry[bucket]+=signedTwd(r);
   }
-  return Array.from(totals,([name,entry])=>({name,amount:Math.round(entry.amount*100)/100,missing:entry.missing}));
+  return Array.from(totals,([name,entry])=>({name,...entry,
+    current:Math.round(entry.current*100)/100,closed:Math.round(entry.closed*100)/100,future:Math.round(entry.future*100)/100}));
 }
 function ccCtbcCardTotalsHtml(rows,archive,payments){
+  const cycle=getBankCycle('中信',dateToInput(new Date()));
+  const activeMonth=dateToInput(cycle.e).slice(0,7);
   let totals=null;
   if(rows){
-    try{totals=ccCtbcCardTotals(rows,archive,payments);}catch(e){console.warn('中信卡別統計尚未確認',e);}
+    try{totals=ccCtbcCardTotals(rows,archive,payments,activeMonth);}catch(e){console.warn('中信卡別統計尚未確認',e);}
   }
   const cards=totals||APP_CONFIG.banks['中信'].cards.map(name=>({name}));
-  return '<section class="billing-card ctbc cc-ctbc-totals" aria-label="中信各卡別未繳消費">'+
-    '<div class="cc-ctbc-title">中信各卡別未繳消費</div>'+
-    '<div class="cc-ctbc-grid">'+cards.map(c=>'<div class="cc-ctbc-item"><span>'+esc(c.name)+'</span><strong>'+ (totals?moneyText(c.amount):'待確認')+'</strong>'+
-      (c.missing?'<small>另有 '+c.missing+' 筆待補金額</small>':'')+'</div>').join('')+'</div>'+
-    '<div class="billing-note">已出帳及未出帳交易明細淨額；已繳費不計入，銀行正式帳單金額以核對資料為準。</div></section>';
+  const renderAmount=(c,bucket)=>totals?moneyText(c[bucket]):'待確認';
+  const missing=(c,bucket)=>c[bucket+'Missing']?'<small>另有 '+c[bucket+'Missing']+' 筆待補金額</small>':'';
+  return '<section class="billing-card ctbc cc-ctbc-totals" aria-label="中信各卡別本期未出帳消費">'+
+    '<div class="cc-ctbc-title">中信各卡別本期未出帳消費 <span class="cc-ctbc-period">'+esc(rangeText(cycle))+'</span></div>'+
+    '<div class="cc-ctbc-grid">'+cards.map(c=>'<div class="cc-ctbc-item"><span>'+esc(c.name)+'</span><strong>'+renderAmount(c,'current')+'</strong>'+missing(c,'current')+
+      '<div class="cc-ctbc-closed"><span>已結帳待繳</span><b>'+renderAmount(c,'closed')+'</b></div>'+missing(c,'closed')+
+      (c.future||c.futureMissing?'<div class="cc-ctbc-closed"><span>後續帳期</span><b>'+renderAmount(c,'future')+'</b></div>'+missing(c,'future'):'')+'</div>').join('')+'</div>'+
+    '<div class="billing-note">依實際帳期分頁計算淨額（含手續費）；已繳費不計入，已結帳待繳另列，不加進本期未出帳金額。</div></section>';
 }
 const ccCreditDetailOpen={};
 let ccCreditSyncOpen=false;
