@@ -185,6 +185,42 @@ function ccCreditCalculate(bank, rows, archive, payments){
   const used=Math.max(0,Math.round((billed+unbilled)*100)/100);
   return {billed,unbilled,used,missing,missingDueDate,dueDates:[...dueDates].sort(),available:CC_CREDIT_LIMITS[bank]-used};
 }
+// 中信各卡別未繳消費：只按實際交易明細分卡，不分攤銀行共用額度或核對帳單金額。
+function ccCtbcCardTotals(rows,archive,payments){
+  const bank='中信';
+  const names=APP_CONFIG.banks[bank].cards;
+  const totals=new Map(names.map(name=>[name,{amount:0,missing:0}]));
+  const canonical=new Map(names.map(name=>[name.toLowerCase(),name]));
+  const items=ccUniqueSourceRecords(rows).filter(r=>r.bank===bank);
+  const legacyDeferred=ccCreditLegacyDeferredKeys(bank,items);
+  for(const r of items){
+    if(r.status==='繳' || legacyDeferred.has(ccSourceKey(r.source)))continue;
+    const month=ccCreditCycleMonth(bank,r.source.sheetName);
+    const statement=archive?.[month]?.[bank], payment=payments?.[month]?.[bank];
+    if(typeof statement==='number' && Number.isFinite(statement) && statement>=0 &&
+        payment?.paid===true && Number(payment.amount)===statement)continue;
+    const raw=String(r.card||'').trim();
+    const name=canonical.get(raw.toLowerCase()) || raw || '未填卡別';
+    if(!totals.has(name))totals.set(name,{amount:0,missing:0});
+    const entry=totals.get(name);
+    if(r.twd===null || r.twd===undefined || r.twd==='' || !Number.isFinite(Number(r.twd))){entry.missing++;continue;}
+    // 台幣入帳金額已包含海外手續費，退刷、抵扣點數依原有淨額規則扣除。
+    entry.amount+=signedTwd(r);
+  }
+  return Array.from(totals,([name,entry])=>({name,amount:Math.round(entry.amount*100)/100,missing:entry.missing}));
+}
+function ccCtbcCardTotalsHtml(rows,archive,payments){
+  let totals=null;
+  if(rows){
+    try{totals=ccCtbcCardTotals(rows,archive,payments);}catch(e){console.warn('中信卡別統計尚未確認',e);}
+  }
+  const cards=totals||APP_CONFIG.banks['中信'].cards.map(name=>({name}));
+  return '<section class="billing-card ctbc cc-ctbc-totals" aria-label="中信各卡別未繳消費">'+
+    '<div class="cc-ctbc-title">中信各卡別未繳消費</div>'+
+    '<div class="cc-ctbc-grid">'+cards.map(c=>'<div class="cc-ctbc-item"><span>'+esc(c.name)+'</span><strong>'+ (totals?moneyText(c.amount):'待確認')+'</strong>'+
+      (c.missing?'<small>另有 '+c.missing+' 筆待補金額</small>':'')+'</div>').join('')+'</div>'+
+    '<div class="billing-note">已出帳及未出帳交易明細淨額；已繳費不計入，銀行正式帳單金額以核對資料為準。</div></section>';
+}
 const ccCreditDetailOpen={};
 let ccCreditSyncOpen=false;
 function ccRenderCreditLimits(){
@@ -209,7 +245,7 @@ function ccRenderCreditLimits(){
       '<details class="cc-credit-extra" data-credit-bank="'+esc(bank)+'" '+(ccCreditDetailOpen[bank]?'open':'')+'><summary>額度明細</summary><div class="cc-credit-detail"><span>銀行共用額度</span><strong>'+moneyText(limit)+'</strong><span>已占用</span><strong>'+moneyText(result.used)+'</strong><span>其餘未繳消費（含未出帳）</span><strong>'+moneyText(result.unbilled)+'</strong></div><progress max="100" value="'+percent+'" aria-label="'+esc(bank)+'額度使用比例"></progress></details>'+
       (result.available<0?'<div class="billing-warning">記錄金額已超過設定額度，請核對帳務。</div>':''):
       '<div class="billing-note">'+esc((limit===null?'請按「管理 → 設定額度」填入銀行共用額度':error) || (result?.missing?'有未繳交易尚未補齊金額或進度':ccCreditError || (!ccStatementCloudReady?'帳單繳費狀態尚未確認':'正在核對全部年度帳務…')))+'</div>')+'</div>';
-  }).join('')+'</div>';
+  }).join('')+'</div>'+ccCtbcCardTotalsHtml(displayRows,displayArchive,displayPayments);
   root.querySelector('#ccCreditCloudSync')?.addEventListener('click',()=>ccCreditCloudSync(true));
   root.querySelector('#ccCreditSyncDetails')?.addEventListener('toggle',event=>{ccCreditSyncOpen=event.currentTarget.open;});
   root.querySelectorAll('[data-credit-bank]').forEach(detail=>detail.addEventListener('toggle',()=>{ccCreditDetailOpen[detail.dataset.creditBank]=detail.open;}));
