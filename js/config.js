@@ -1,8 +1,8 @@
 const APP_CONFIG = {
   apiUrl: '/api/gas',
   version: {
-    frontend: '2026.12.20-v5.96',
-    expectedBackend: '2.8.23'
+    frontend: '2026.12.21-v5.97',
+    expectedBackend: '2.8.24'
   },
   storage: {
     paidKey: 'cc_demo_paid_v1',
