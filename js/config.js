@@ -1,7 +1,7 @@
 const APP_CONFIG = {
   apiUrl: '/api/gas',
   version: {
-    frontend: '2026.12.21-v5.97',
+    frontend: '2026.12.24-v5.98',
     expectedBackend: '2.8.24'
   },
   storage: {
