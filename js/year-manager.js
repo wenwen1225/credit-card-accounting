@@ -22,17 +22,20 @@ async function ccRefreshYears(){
 document.getElementById('refreshYearsBtn')?.addEventListener('click',ccRefreshYears);
 document.getElementById('createNextYearBtn')?.addEventListener('click',async()=>{
   const year=new Date().getFullYear()+1;
-  if(!confirm('確定建立 '+year+' 年中信、國泰、台新、富邦共四份新試算表？\n只複製帳期格式，不複製舊年度交易。'))return;
+  if(!confirm('確定建立 '+year+' 年中信、國泰、台新、富邦共四份新試算表？\n沿用上年度檔名（只更改年份），每家銀行建立 12 個空白帳期。'))return;
   const adminKey=prompt('請輸入 Apps Script 指令碼屬性 CC_ADMIN_KEY 設定的年度管理密碼：');
   if(!adminKey)return;
   const btn=document.getElementById('createNextYearBtn');
   btn.disabled=true;btn.textContent='建立中，請稍候…';
   try{
+    const health=await fetch(APP_CONFIG.apiUrl+'?action=health&_='+Date.now(),{cache:'no-store'}).then(r=>r.json());
+    if(!health.ok||String(health.version||'').replace(/^v/i,'')!==String(APP_CONFIG.version.expectedBackend))
+      throw Error('請先部署 GAS v'+APP_CONFIG.version.expectedBackend+'，再建立新年度，避免使用舊版檔名或結算格式。');
     const res=await fetch(APP_CONFIG.apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'createYear',year,adminKey})});
     const data=await res.json();
     if(!data.ok)throw Error(data.error||'建立失敗');
     alert(year+' 年四家銀行試算表已建立。');
-  }catch(err){alert('建立年度失敗：'+err.message+'\n如果已建立部分銀行，請先按「更新年度清單」確認，不要自行複製。');}
+  }catch(err){alert('建立年度失敗：'+err.message+'\n若提示安全暫停，請再次按建立新年度續作；其他錯誤請先確認，不要自行複製。');}
   finally{btn.disabled=false;await ccRefreshYears();}
 });
 // 年度清單只在使用者按「更新年度清單」時查詢，避免每次重整都呼叫 GAS。
@@ -55,7 +58,7 @@ async function ccPreviewNextCycle(){
     if(!res.ok)throw Error('HTTP '+res.status);
     const data=await res.json();
     if(!data.ok)throw Error(data.error||'查詢失敗');
-    if(!['2.5','2.7.2','2.8.23','2.8.24',String(APP_CONFIG.version.expectedBackend)].includes(String(data.version||'').replace(/^v/i,'')))throw Error('下一期分頁 API 版本不相容：'+(data.version||'未知'));
+    if(!['2.5','2.7.2','2.8.23','2.8.24','2.8.25',String(APP_CONFIG.version.expectedBackend)].includes(String(data.version||'').replace(/^v/i,'')))throw Error('下一期分頁 API 版本不相容：'+(data.version||'未知'));
     if(typeof data.latestTab!=='string'||typeof data.nextTab!=='string'||!data.nextTab.trim())throw Error('後端未回傳有效的下一期分頁資訊');
     ccNextCyclePreview={bank,year,latestTab:data.latestTab,nextTab:data.nextTab};
     if(ccCycleStatus)ccCycleStatus.textContent=bank+'：最新 '+data.latestTab+' → 下一期 '+data.nextTab;
